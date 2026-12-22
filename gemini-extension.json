@@ -1,0 +1,6 @@
+{
+  "name": "use-them-all",
+  "version": "0.4.0",
+  "description": "Detects and remembers your Google AI subscription perks (Colab GPUs, Gemini API & Vertex credits, Flow media tools, Drive storage, and more), routes AI video/audio/image and batch API jobs to your credits, offloads heavy compute to Google Colab, and bridges plans between the Gemini app and Antigravity / Gemini CLI through Google Drive.",
+  "contextFileName": "rules/AGENTS.md"
+}

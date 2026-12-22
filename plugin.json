@@ -1,0 +1,20 @@
+{
+  "name": "use-them-all",
+  "displayName": "Use Them All",
+  "version": "0.4.0",
+  "description": "Detects and remembers your Google AI subscription perks (Colab GPUs, Gemini API & Vertex credits, Flow media tools, Drive storage, and more), routes AI video/audio/image and batch API jobs to your credits, offloads heavy compute to Google Colab, and bridges plans between the Gemini app and Antigravity through Google Drive.",
+  "suggestedPrompts": [
+    "Check which Google AI subscription perks I have and record them",
+    "Read the latest project plan I exported from the Gemini app to Google Drive",
+    "Offload this heavy compute job to my Google Colab perk"
+  ],
+  "author": {
+    "name": "use-them-all contributors",
+    "url": "https://github.com/Sin991114/use-them-all"
+  },
+  "homepage": "https://github.com/Sin991114/use-them-all",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sin991114/use-them-all.git"
+  }
+}
