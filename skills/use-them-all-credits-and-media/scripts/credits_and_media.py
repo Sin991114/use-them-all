@@ -278,7 +278,7 @@ def _resolve_ledger_path(ledger_path, legacy_path=LEGACY_LEDGER):
     default_expanded = os.path.expanduser(DEFAULT_LEDGER)
     if (
         not os.path.isfile(expanded)
-        and os.path.normcase(os.path.abspath(expanded)) == os.path.normcase(os.path.abspath(default_expanded))
+        and os.path.normcase(os.path.realpath(expanded)) == os.path.normcase(os.path.realpath(default_expanded))
     ):
         legacy_expanded = os.path.expanduser(legacy_path)
         if os.path.isfile(legacy_expanded):
@@ -336,6 +336,7 @@ def parse_ledger_perks(ledger_path=DEFAULT_LEDGER, today=None, env=None):
         return base
     if used_legacy:
         base["legacy_fallback"] = True
+        base["canonical_path"] = os.path.expanduser(DEFAULT_LEDGER)
     try:
         with open(expanded, "r", encoding="utf-8-sig") as f:
             text = f.read()
@@ -782,6 +783,8 @@ def check_readiness(ledger_path=DEFAULT_LEDGER, check_api_key=False, no_gcloud=F
     }
     if ledger.get("legacy_fallback"):
         out["legacy_fallback"] = True
+        if ledger.get("canonical_path"):
+            out["canonical_path"] = ledger["canonical_path"]
     return out
 
 

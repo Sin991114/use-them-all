@@ -529,7 +529,7 @@ def _resolve_ledger_path(path, legacy_path=LEGACY_LEDGER):
     default_expanded = os.path.expanduser(DEFAULT_LEDGER)
     if (
         not os.path.isfile(expanded)
-        and os.path.normcase(os.path.abspath(expanded)) == os.path.normcase(os.path.abspath(default_expanded))
+        and os.path.normcase(os.path.realpath(expanded)) == os.path.normcase(os.path.realpath(default_expanded))
     ):
         legacy_expanded = os.path.expanduser(legacy_path)
         if os.path.isfile(legacy_expanded):
@@ -555,6 +555,7 @@ def parse_ledger(path, env=None):
         return base
     if used_legacy:
         base["legacy_fallback"] = True
+        base["canonical_path"] = os.path.expanduser(DEFAULT_LEDGER)
     try:
         with open(expanded, "r", encoding="utf-8-sig") as f:
             text = f.read()

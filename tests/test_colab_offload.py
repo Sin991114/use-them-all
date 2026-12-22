@@ -145,6 +145,7 @@ class EligibilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, \
                 mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}, clear=True):
             legacy = os.path.join(home, ".gemini", "google-ai-pilot", "perks-ledger.md")
+            canonical = os.path.join(home, ".gemini", "use-them-all", "perks-ledger.md")
             os.makedirs(os.path.dirname(legacy))
             with open(legacy, "w", encoding="utf-8") as f:
                 f.write(
@@ -155,11 +156,28 @@ class EligibilityTests(unittest.TestCase):
             self.assertTrue(res["ledger_exists"])
             self.assertTrue(res["paid_colab_eligible"])
             self.assertTrue(res["legacy_fallback"])
+            self.assertEqual(os.path.normpath(res["canonical_path"]), os.path.normpath(canonical))
             self.assertEqual(res["subscription_account"], "old@gmail.com")
+            # Symlink-resolved canonical path also falls back to legacy ledger.
+            res_real = bcn.check_colab_eligibility(os.path.realpath(canonical), today=today)
+            self.assertTrue(res_real["ledger_exists"])
+            self.assertTrue(res_real["legacy_fallback"])
             # Explicit custom path does not fall back to legacy ledger.
             res_custom = bcn.check_colab_eligibility(os.path.join(home, "absent.md"), today=today)
             self.assertFalse(res_custom["ledger_exists"])
             self.assertNotIn("legacy_fallback", res_custom)
+            # Canonical ledger takes precedence once present.
+            os.makedirs(os.path.dirname(canonical))
+            with open(canonical, "w", encoding="utf-8") as f:
+                f.write(
+                    "---\nnext_check: 2027-02-01\nsubscription_account: new@gmail.com\n"
+                    "tier: pro\nfamily_role: none\nconfirmed_by_user: true\n---\n"
+                )
+            res_primary = bcn.check_colab_eligibility(bcn.DEFAULT_LEDGER, today=today)
+            self.assertTrue(res_primary["ledger_exists"])
+            self.assertEqual(res_primary["tier"], "pro")
+            self.assertEqual(res_primary["subscription_account"], "new@gmail.com")
+            self.assertNotIn("legacy_fallback", res_primary)
 
 
 class PathAndColabUrlTests(unittest.TestCase):
@@ -631,6 +649,65 @@ class NotebookEndToEndExecutionTests(unittest.TestCase):
             self.assertEqual(manifest["status"], "succeeded")
             self.assertEqual(manifest["returncode"], 0)
             self.assertTrue(os.path.isfile(os.path.join(out_dir, "colab-run.log")))
+
+    def test_e2e_legacy_ai_pilot_output_dir_alias_and_override(self):
+        with tempfile.TemporaryDirectory() as d:
+            legacy_script = os.path.join(d, "legacy_reader.py")
+            with open(legacy_script, "w", encoding="utf-8") as f:
+                f.write(
+                    "import json, os\n"
+                    "uta = os.environ['UTA_OUTPUT_DIR']\n"
+                    "aip = os.environ['AI_PILOT_OUTPUT_DIR']\n"
+                    "assert uta == aip, (uta, aip)\n"
+                    "with open(os.path.join(aip, 'seen.json'), 'w', encoding='utf-8') as sf:\n"
+                    "    json.dump({'uta': uta, 'aip': aip}, sf)\n"
+                )
+            nb_path = os.path.join(d, "legacy_alias.ipynb")
+            with redirect_stdout(io.StringIO()):
+                rc = bcn.main([
+                    "build",
+                    "--title", "Legacy Alias Test",
+                    "--script", legacy_script,
+                    "--no-mount-drive",
+                    "--output", nb_path,
+                ])
+            self.assertEqual(rc, 0)
+            runner_py = os.path.join(d, "run_alias.py")
+            with open(runner_py, "w", encoding="utf-8") as f:
+                f.write(self._extract_combined_code(nb_path))
+
+            base_env = {k: v for k, v in os.environ.items() if k not in ("UTA_OUTPUT_DIR", "AI_PILOT_OUTPUT_DIR")}
+
+            # Case 1: UTA_OUTPUT_DIR set, AI_PILOT_OUTPUT_DIR unset -> mirrored to child script.
+            out1 = os.path.join(d, "out_uta_only")
+            env1 = dict(base_env, UTA_OUTPUT_DIR=out1)
+            r1 = subprocess.run([sys.executable, runner_py], cwd=d, env=env1, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r1.returncode, 0, f"STDOUT:\n{r1.stdout}\nSTDERR:\n{r1.stderr}")
+            with open(os.path.join(out1, "seen.json"), "r", encoding="utf-8") as f:
+                seen1 = json.load(f)
+            self.assertEqual(os.path.realpath(seen1["aip"]), os.path.realpath(out1))
+
+            # Case 2: Both UTA_OUTPUT_DIR and stale AI_PILOT_OUTPUT_DIR set -> UTA_OUTPUT_DIR wins for BOTH vars.
+            out2 = os.path.join(d, "out_uta_wins")
+            stale2 = os.path.join(d, "stale_ignored")
+            env2 = dict(base_env, UTA_OUTPUT_DIR=out2, AI_PILOT_OUTPUT_DIR=stale2)
+            r2 = subprocess.run([sys.executable, runner_py], cwd=d, env=env2, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r2.returncode, 0, f"STDOUT:\n{r2.stdout}\nSTDERR:\n{r2.stderr}")
+            self.assertFalse(os.path.exists(stale2))
+            with open(os.path.join(out2, "seen.json"), "r", encoding="utf-8") as f:
+                seen2 = json.load(f)
+            self.assertEqual(os.path.realpath(seen2["uta"]), os.path.realpath(out2))
+            self.assertEqual(os.path.realpath(seen2["aip"]), os.path.realpath(out2))
+
+            # Case 3: Only legacy AI_PILOT_OUTPUT_DIR set -> adopted by both UTA_OUTPUT_DIR and AI_PILOT_OUTPUT_DIR.
+            out3 = os.path.join(d, "out_legacy_only")
+            env3 = dict(base_env, AI_PILOT_OUTPUT_DIR=out3)
+            r3 = subprocess.run([sys.executable, runner_py], cwd=d, env=env3, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r3.returncode, 0, f"STDOUT:\n{r3.stdout}\nSTDERR:\n{r3.stderr}")
+            with open(os.path.join(out3, "seen.json"), "r", encoding="utf-8") as f:
+                seen3 = json.load(f)
+            self.assertEqual(os.path.realpath(seen3["uta"]), os.path.realpath(out3))
+            self.assertEqual(os.path.realpath(seen3["aip"]), os.path.realpath(out3))
 
     def test_e2e_simulated_colab_flushes_drive_and_unassigns_on_both_success_and_crash(self):
         with tempfile.TemporaryDirectory() as d:

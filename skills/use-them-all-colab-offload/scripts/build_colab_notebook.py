@@ -245,7 +245,7 @@ def _resolve_ledger_path(ledger_path, legacy_path=LEGACY_LEDGER):
     default_expanded = os.path.expanduser(DEFAULT_LEDGER)
     if (
         not os.path.isfile(expanded)
-        and os.path.normcase(os.path.abspath(expanded)) == os.path.normcase(os.path.abspath(default_expanded))
+        and os.path.normcase(os.path.realpath(expanded)) == os.path.normcase(os.path.realpath(default_expanded))
     ):
         legacy_expanded = os.path.expanduser(legacy_path)
         if os.path.isfile(legacy_expanded):
@@ -295,6 +295,7 @@ def check_colab_eligibility(ledger_path=DEFAULT_LEDGER, today=None):
         }
         if used_legacy:
             err_out["legacy_fallback"] = True
+            err_out["canonical_path"] = os.path.expanduser(DEFAULT_LEDGER)
         return err_out
 
     lines = text.splitlines()
@@ -396,6 +397,7 @@ def check_colab_eligibility(ledger_path=DEFAULT_LEDGER, today=None):
     }
     if used_legacy:
         res["legacy_fallback"] = True
+        res["canonical_path"] = os.path.expanduser(DEFAULT_LEDGER)
     return res
 
 
@@ -880,6 +882,7 @@ def build_notebook_dict(
         "",
         "os.makedirs(UTA_OUTPUT_DIR, exist_ok=True)",
         "os.environ['UTA_OUTPUT_DIR'] = UTA_OUTPUT_DIR",
+        "os.environ['AI_PILOT_OUTPUT_DIR'] = UTA_OUTPUT_DIR",
         "print(f'[use-them-all] in_colab={_IN_COLAB} drive_mounted={_DRIVE_MOUNTED} output_dir={UTA_OUTPUT_DIR}')",
         "print(f'[use-them-all] python={sys.version.split()[0]}')",
         "",
@@ -1008,6 +1011,7 @@ def build_notebook_dict(
         "            _script_path = os.path.join(_WORK_DIR, *_rel_path.split('/'))",
         "            _child_env = dict(os.environ)",
         "            _child_env['UTA_OUTPUT_DIR'] = UTA_OUTPUT_DIR",
+        "            _child_env['AI_PILOT_OUTPUT_DIR'] = UTA_OUTPUT_DIR",
         "            _child_env['PYTHONUNBUFFERED'] = '1'",
         "            _existing_pp = _child_env.get('PYTHONPATH', '')",
         "            _child_env['PYTHONPATH'] = _WORK_DIR + (os.pathsep + _existing_pp if _existing_pp else '')",

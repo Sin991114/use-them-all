@@ -463,7 +463,7 @@ class PerkSignalTests(unittest.TestCase):
                 mock.patch.object(ds.time, "sleep") as m_sleep, \
                 mock.patch.object(ds.subprocess, "run", side_effect=[
                     mock.Mock(returncode=1, stdout="", stderr=rate_err),
-                    mock.Mock(returncode=0, stdout="Used: 46.4 GB\nLimit: 20480.0 GB\n", stderr=""),
+                    mock.Mock(returncode=0, stdout="Used: 12.3 GB\nLimit: 20480.0 GB\n", stderr=""),
                 ]) as m_run:
             out_recovered = ds.probe_drive_quota(retry_delay=0.25)
         self.assertTrue(out_recovered["available"])
@@ -1144,6 +1144,12 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(os.path.normpath(out_legacy["path"]), os.path.normpath(legacy_path))
             self.assertEqual(os.path.normpath(out_legacy["canonical_path"]), os.path.normpath(canonical_path))
 
+            # 1b) Symlink-resolved canonical path (e.g. /private/var vs /var on macOS) also falls back cleanly.
+            out_real = ds.probe_ledger(os.path.realpath(canonical_path), today)
+            self.assertTrue(out_real["exists"])
+            self.assertTrue(out_real["legacy_fallback"])
+            self.assertEqual(os.path.realpath(out_real["path"]), os.path.realpath(legacy_path))
+
             # 2) Explicit custom path NEVER falls back to legacy ledger.
             custom_missing = os.path.join(home, "custom-missing.md")
             out_custom = ds.probe_ledger(custom_missing, today)
@@ -1556,8 +1562,15 @@ class PluginBundleTests(unittest.TestCase):
         self.assertEqual(unknown, set(), f"Unsupported gemini-extension.json fields: {sorted(unknown)}")
         self.assertEqual(ext.get("name"), plugin.get("name"))
         self.assertEqual(ext.get("name"), "use-them-all")
-        self.assertEqual(ext.get("name"), os.path.basename(REPO_ROOT))
         self.assertRegex(ext["name"], r"\A[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+        self.assertTrue(str(plugin.get("homepage", "")).rstrip("/").endswith("/" + ext["name"]))
+        repo_field = plugin.get("repository")
+        repo_url = repo_field if isinstance(repo_field, str) else (repo_field.get("url", "") if isinstance(repo_field, dict) else "")
+        self.assertTrue(
+            repo_url.rstrip("/").endswith("/" + ext["name"])
+            or repo_url.rstrip("/").endswith("/" + ext["name"] + ".git"),
+            f"plugin.json repository URL {repo_url!r} should match extension name {ext['name']!r}",
+        )
         self.assertEqual(ext.get("version"), plugin.get("version"))
         self.assertRegex(ext["version"], r"\A\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\Z")
         self.assertTrue(isinstance(ext.get("description"), str) and ext["description"].strip())

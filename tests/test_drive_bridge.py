@@ -329,6 +329,7 @@ class LedgerAndPromptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, \
                 mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}, clear=True):
             legacy = os.path.join(home, ".gemini", "google-ai-pilot", "perks-ledger.md")
+            canonical = os.path.join(home, ".gemini", "use-them-all", "perks-ledger.md")
             os.makedirs(os.path.dirname(legacy))
             with open(legacy, "w", encoding="utf-8") as f:
                 f.write(
@@ -338,8 +339,29 @@ class LedgerAndPromptTests(unittest.TestCase):
             parsed = db.parse_ledger(db.DEFAULT_LEDGER)
             self.assertTrue(parsed["exists"])
             self.assertTrue(parsed["legacy_fallback"])
+            self.assertEqual(os.path.normpath(parsed["canonical_path"]), os.path.normpath(canonical))
             self.assertEqual(parsed["tier"], "ultra")
             self.assertEqual(parsed["subscription_account"], "old_bridge@gmail.com")
+            # Symlink-resolved canonical path also falls back to legacy ledger.
+            parsed_real = db.parse_ledger(os.path.realpath(canonical))
+            self.assertTrue(parsed_real["exists"])
+            self.assertTrue(parsed_real["legacy_fallback"])
+            # Explicit custom path does not fall back to legacy ledger.
+            parsed_custom = db.parse_ledger(os.path.join(home, "absent.md"))
+            self.assertFalse(parsed_custom["exists"])
+            self.assertNotIn("legacy_fallback", parsed_custom)
+            # Canonical ledger takes precedence when both exist.
+            os.makedirs(os.path.dirname(canonical))
+            with open(canonical, "w", encoding="utf-8") as f:
+                f.write(
+                    "---\nsubscription_account: new_bridge@gmail.com\n"
+                    "tier: pro\nfamily_role: manager\nconfirmed_by_user: true\n---\n"
+                )
+            parsed_primary = db.parse_ledger(db.DEFAULT_LEDGER)
+            self.assertTrue(parsed_primary["exists"])
+            self.assertEqual(parsed_primary["tier"], "pro")
+            self.assertEqual(parsed_primary["subscription_account"], "new_bridge@gmail.com")
+            self.assertNotIn("legacy_fallback", parsed_primary)
             # Legacy bridge folder and new bridge folder both normalize cleanly.
             fid1 = "1UtaFolderId000000000000000001"
             fid2 = "1AipFolderId000000000000000002"
@@ -547,10 +569,10 @@ class InspectPlanTests(unittest.TestCase):
     def test_parses_gdocs_escaped_markdown_fences_and_setext(self):
         content = (
             "\ufeff---\r\n"
-            "project: History Radio\r\n"
+            "project: Podcast Studio\r\n"
             "status: ready-for-build\r\n"
             "---\r\n\r\n"
-            "\\# \\[UTA\\] History Radio — Plan\r\n\r\n"
+            "\\# \\[UTA\\] Podcast Studio — Plan\r\n\r\n"
             "Architecture Overview\r\n"
             "---------------------\r\n\r\n"
             "\\- \\[ \\] Build audio pipeline\r\n"
@@ -566,12 +588,12 @@ class InspectPlanTests(unittest.TestCase):
                 f.write(content.encode("utf-8"))
             out = db.inspect_plan(p)
         self.assertTrue(out["ok"], out)
-        self.assertEqual(out["title"], "History Radio")
+        self.assertEqual(out["title"], "Podcast Studio")
         self.assertEqual(out["frontmatter"]["status"], "ready-for-build")
         self.assertEqual(
             out["headings"],
             [
-                {"level": 1, "text": "[UTA] History Radio — Plan"},
+                {"level": 1, "text": "[UTA] Podcast Studio — Plan"},
                 {"level": 2, "text": "Architecture Overview"},
             ],
         )
@@ -1005,19 +1027,19 @@ class GeminiSkillExportTests(unittest.TestCase):
             self.assertIn("Customize -> Skills", raw_ref.decode("utf-8"))
 
             # Explicit --output .zip path infers zip format automatically and supports custom --skill-name
-            explicit_zip = os.path.join(ws, "out", "custom-pilot.zip")
+            explicit_zip = os.path.join(ws, "out", "custom-uta.zip")
             buf2 = io.StringIO()
             with redirect_stdout(buf2):
                 rc2 = db.main([
                     "export-gemini-skill",
                     "--ledger", ledger_path,
-                    "--skill-name", "my-pilot-2",
+                    "--skill-name", "my-uta-2",
                     "--output", explicit_zip,
                 ])
             self.assertEqual(rc2, 0)
             res2 = json.loads(buf2.getvalue())
             self.assertEqual(res2["format"], "zip")
-            self.assertEqual(res2["skill_name"], "my-pilot-2")
+            self.assertEqual(res2["skill_name"], "my-uta-2")
             self.assertTrue(os.path.isfile(explicit_zip))
 
     def test_export_md_standalone_stdout_file_no_references_and_missing_ref_degradation(self):

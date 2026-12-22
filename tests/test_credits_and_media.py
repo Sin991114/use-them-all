@@ -191,6 +191,7 @@ class ReadinessAndCreditBoundaryTests(unittest.TestCase):
                 "---\nschema: google-ai-pilot/ledger/v1\nnext_check: 2027-01-19\n"
                 "subscription_account: legacy@gmail.com\ntier: pro\nfamily_role: manager\nconfirmed_by_user: true\n---\n",
             )
+            canonical = os.path.join(home, ".gemini", "use-them-all", "perks-ledger.md")
             rd = cam.check_readiness(
                 ledger_path=cam.DEFAULT_LEDGER,
                 no_gcloud=True,
@@ -202,8 +203,49 @@ class ReadinessAndCreditBoundaryTests(unittest.TestCase):
             self.assertTrue(rd["ledger_exists"])
             self.assertTrue(rd["legacy_fallback"])
             self.assertEqual(os.path.normpath(rd["ledger_path"]), os.path.normpath(legacy))
+            self.assertEqual(os.path.normpath(rd["canonical_path"]), os.path.normpath(canonical))
             self.assertEqual(rd["tier"], "pro")
             self.assertEqual(rd["subscription_account"], "legacy@gmail.com")
+            # Symlink-resolved canonical path also falls back to legacy ledger.
+            rd_real = cam.check_readiness(
+                ledger_path=os.path.realpath(canonical),
+                no_gcloud=True,
+                home=home,
+                chrome_candidates=[],
+                today=today,
+                env={},
+            )
+            self.assertTrue(rd_real["ledger_exists"])
+            self.assertTrue(rd_real["legacy_fallback"])
+            # Explicit custom path does not fall back to legacy ledger.
+            rd_custom = cam.check_readiness(
+                ledger_path=os.path.join(home, "absent.md"),
+                no_gcloud=True,
+                home=home,
+                chrome_candidates=[],
+                today=today,
+                env={},
+            )
+            self.assertFalse(rd_custom["ledger_exists"])
+            self.assertNotIn("legacy_fallback", rd_custom)
+            # Canonical ledger takes precedence when both exist.
+            self._write_file(
+                canonical,
+                "---\nschema: use-them-all/ledger/v1\nnext_check: 2027-02-01\n"
+                "subscription_account: primary@gmail.com\ntier: ultra\nfamily_role: none\nconfirmed_by_user: true\n---\n",
+            )
+            rd_primary = cam.check_readiness(
+                ledger_path=cam.DEFAULT_LEDGER,
+                no_gcloud=True,
+                home=home,
+                chrome_candidates=[],
+                today=today,
+                env={},
+            )
+            self.assertTrue(rd_primary["ledger_exists"])
+            self.assertEqual(rd_primary["tier"], "ultra")
+            self.assertEqual(rd_primary["subscription_account"], "primary@gmail.com")
+            self.assertNotIn("legacy_fallback", rd_primary)
 
     def test_cross_platform_vertex_adc_and_api_key_online_checks(self):
         secret = "AIzaSyD-ONLINE-CHECK-SECRET-VALUE-1234"
